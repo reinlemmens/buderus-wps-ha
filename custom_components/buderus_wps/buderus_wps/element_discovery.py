@@ -553,6 +553,30 @@ class ElementDiscovery:
 
         return elements
 
+    def _cache_size_changed(self, cached_bytes: Optional[int]) -> bool:
+        """Return True if the pump's element-list size differs from the cache.
+
+        A cache without a recorded size counts as changed. A failed size
+        request counts as unchanged, so the cache is kept.
+        """
+        if cached_bytes is None:
+            self._logger.info("Cache has no recorded size, will refresh")
+            return True
+        try:
+            current_bytes = self.request_element_count(timeout=5.0, max_retries=2)
+        except Exception as e:
+            self._logger.warning("Size check failed (%s), keeping cache", e)
+            return False
+        if current_bytes != cached_bytes:
+            self._logger.info(
+                "Element list size changed (%d -> %d bytes), will refresh",
+                cached_bytes,
+                current_bytes,
+            )
+            return True
+        self._logger.debug("Element list size unchanged (%d bytes)", current_bytes)
+        return False
+
     def discover_with_cache(
         self,
         cache_path: str,
@@ -561,6 +585,7 @@ class ElementDiscovery:
         timeout: float = 30.0,
         max_retries: int = 3,
         min_completion_ratio: float = 0.95,
+        verify_size: bool = False,
     ) -> list[DiscoveredElement]:
         """Discover elements with caching and fail-fast behavior.
 
@@ -582,6 +607,11 @@ class ElementDiscovery:
             max_retries: Number of retry attempts on incomplete discovery (default: 3)
             min_completion_ratio: Minimum ratio of actual/reported bytes required
                 (default 0.95 = 95%). Set to 0.0 to disable validation.
+            verify_size: If True, request the element-list size from the pump
+                and keep a complete cache as long as the size matches the cached
+                reported_bytes. A size change, or a cache without a recorded
+                size, triggers a full discovery. If the size request fails, the
+                cache is kept.
 
         Returns:
             List of discovered elements
@@ -664,6 +694,14 @@ class ElementDiscovery:
                         reported,
                     )
                     needs_refresh = True
+
+                # Ask the pump for the element-list size (one RTR frame) and
+                # keep the cache while it matches. A full download disturbs the
+                # mixing modules (limiter trips, issue #24).
+                if verify_size and not needs_refresh and cached_elements:
+                    needs_refresh = self._cache_size_changed(
+                        cache_data.get("reported_bytes")
+                    )
 
                 # Return cached elements if no refresh needed
                 if not needs_refresh and cached_elements:

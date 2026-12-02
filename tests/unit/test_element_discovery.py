@@ -818,3 +818,148 @@ class TestFailFastBehavior:
         # Should raise DiscoveryRequiredError - incomplete cache is not valid fallback
         with pytest.raises(DiscoveryRequiredError):
             discovery.discover_with_cache(str(cache_file), max_retries=1)
+
+
+class TestCacheSizeCheck:
+    """verify_size=True: keep the cache as long as the pump reports the same size.
+
+    A full element-list download coincides with "Tripped underfloor temperature
+    limiter" alarms on the mixing modules (issue #24), so the cache must not be
+    refreshed on a timer. A one-frame size request decides instead.
+    """
+
+    @staticmethod
+    def _write_cache(path, reported_bytes=76279, timestamp_unix=0):
+        import json
+
+        cache_data = {
+            "version": 2,
+            "timestamp_unix": timestamp_unix,
+            "complete": True,
+            "elements": [
+                {
+                    "idx": 42,
+                    "extid": "AABBCCDD001122",
+                    "text": "CACHED_PARAM",
+                    "min_value": 0,
+                    "max_value": 100,
+                }
+            ],
+        }
+        if reported_bytes is not None:
+            cache_data["reported_bytes"] = reported_bytes
+            cache_data["actual_bytes"] = reported_bytes
+        with open(path, "w") as f:
+            json.dump(cache_data, f)
+
+    @staticmethod
+    def _count_response(count):
+        from buderus_wps.can_message import CANMessage
+        from buderus_wps.element_discovery import ELEMENT_COUNT_RESPONSE_ID
+
+        return CANMessage(
+            arbitration_id=ELEMENT_COUNT_RESPONSE_ID,
+            data=count.to_bytes(4, "big"),
+            is_extended_id=True,
+        )
+
+    @staticmethod
+    def _fresh():
+        from buderus_wps.element_discovery import DiscoveredElement
+
+        return [DiscoveredElement(7, "00112233445566", "FRESH_PARAM", 0, 1)]
+
+    def test_same_size_uses_old_cache_without_full_discovery(self, tmp_path):
+        from unittest.mock import Mock, patch
+
+        from buderus_wps.element_discovery import ElementDiscovery
+
+        cache_file = tmp_path / "cache.json"
+        self._write_cache(cache_file, reported_bytes=76279, timestamp_unix=0)
+        adapter = Mock()
+        adapter.send_frame.return_value = self._count_response(76279)
+        discovery = ElementDiscovery(adapter)
+
+        with patch.object(discovery, "discover") as full_discover:
+            elements = discovery.discover_with_cache(str(cache_file), verify_size=True)
+
+        full_discover.assert_not_called()
+        assert adapter.send_frame.call_count == 1
+        assert [e.text for e in elements] == ["CACHED_PARAM"]
+
+    def test_size_change_triggers_full_discovery(self, tmp_path):
+        from unittest.mock import Mock, patch
+
+        from buderus_wps.element_discovery import ElementDiscovery
+
+        cache_file = tmp_path / "cache.json"
+        self._write_cache(cache_file, reported_bytes=76279)
+        adapter = Mock()
+        adapter.send_frame.return_value = self._count_response(80000)
+        discovery = ElementDiscovery(adapter)
+
+        with patch.object(
+            discovery, "discover", return_value=self._fresh()
+        ) as full_discover:
+            elements = discovery.discover_with_cache(str(cache_file), verify_size=True)
+
+        full_discover.assert_called_once()
+        assert [e.text for e in elements] == ["FRESH_PARAM"]
+
+    def test_size_request_failure_keeps_cache(self, tmp_path):
+        from unittest.mock import Mock, patch
+
+        from buderus_wps.element_discovery import ElementDiscovery
+        from buderus_wps.exceptions import TimeoutError
+
+        cache_file = tmp_path / "cache.json"
+        self._write_cache(cache_file)
+        adapter = Mock()
+        adapter.send_frame.side_effect = TimeoutError("no answer")
+        discovery = ElementDiscovery(adapter)
+
+        with patch.object(discovery, "discover") as full_discover:
+            elements = discovery.discover_with_cache(str(cache_file), verify_size=True)
+
+        full_discover.assert_not_called()
+        assert [e.text for e in elements] == ["CACHED_PARAM"]
+
+    def test_cache_without_size_triggers_full_discovery(self, tmp_path):
+        from unittest.mock import Mock, patch
+
+        from buderus_wps.element_discovery import ElementDiscovery
+
+        cache_file = tmp_path / "cache.json"
+        self._write_cache(cache_file, reported_bytes=None)
+        adapter = Mock()
+        adapter.send_frame.return_value = self._count_response(76279)
+        discovery = ElementDiscovery(adapter)
+
+        with patch.object(
+            discovery, "discover", return_value=self._fresh()
+        ) as full_discover:
+            elements = discovery.discover_with_cache(str(cache_file), verify_size=True)
+
+        full_discover.assert_called_once()
+        assert [e.text for e in elements] == ["FRESH_PARAM"]
+
+    def test_refresh_overrides_size_check(self, tmp_path):
+        from unittest.mock import Mock, patch
+
+        from buderus_wps.element_discovery import ElementDiscovery
+
+        cache_file = tmp_path / "cache.json"
+        self._write_cache(cache_file, reported_bytes=76279)
+        adapter = Mock()
+        adapter.send_frame.return_value = self._count_response(76279)
+        discovery = ElementDiscovery(adapter)
+
+        with patch.object(
+            discovery, "discover", return_value=self._fresh()
+        ) as full_discover:
+            elements = discovery.discover_with_cache(
+                str(cache_file), refresh=True, verify_size=True
+            )
+
+        full_discover.assert_called_once()
+        assert [e.text for e in elements] == ["FRESH_PARAM"]

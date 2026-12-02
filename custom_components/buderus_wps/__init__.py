@@ -45,6 +45,7 @@ from .const import (
     DOMAIN,
     SERVICE_LIST_PARAMETERS,
     SERVICE_READ_PARAMETER,
+    SERVICE_REFRESH_ELEMENT_LIST,
 )
 from .coordinator import BuderusCoordinator
 
@@ -226,6 +227,19 @@ async def _async_register_services(hass: HomeAssistant) -> None:
         if SupportsResponse is not None:
             return result
         hass.bus.async_fire(f"{DOMAIN}_parameters_listed", result)
+
+    refresh_schema = vol.Schema({vol.Optional(ATTR_ENTRY_ID): cv.string})
+
+    async def _handle_refresh_element_list(call: ServiceCall) -> None:
+        _, coordinator = _resolve_coordinator(hass, call.data.get(ATTR_ENTRY_ID))
+        await coordinator.async_refresh_element_list()
+
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_REFRESH_ELEMENT_LIST,
+        _handle_refresh_element_list,
+        schema=refresh_schema,
+    )
 
     if SupportsResponse is not None:
         hass.services.async_register(
