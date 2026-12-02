@@ -28,6 +28,7 @@ This document captures the installation-specific configuration for the Buderus W
 - Circuit 1 uses a ventilo (fan coil unit) which operates differently from floor heating
 - Circuits 2, 3, and 4 are all floor heating systems
 - DHW (warm water) is centrally produced but only distributed to App 0
+- Panel settings of circuits 3 and 4 (menu structure, dated values): [panel-settings.md](panel-settings.md)
 
 ## Configuration File
 
