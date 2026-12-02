@@ -58,3 +58,17 @@ list_parameters:
           min: 1
           max: 5000
           mode: box
+refresh_element_list:
+  name: Refresh Element List
+  description: >-
+    Reconnect and download the full parameter list from the heat pump. Normally
+    the stored list is kept while the pump reports the same list size; use this
+    after a heat pump firmware update. The download can trip the underfloor
+    temperature limiter alarm on the mixing modules.
+  fields:
+    entry_id:
+      name: Entry Id
+      description: Target config entry id when multiple devices are configured.
+      required: false
+      selector:
+        text: {}

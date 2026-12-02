@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MenuAPI.alarms` stays, as a read-only object with `system_status` (raw
   value) and `pending` (True / False / None). The "Alarms" menu now holds one
   item that reads the system status.
+- **No more daily element-list download (#24).** The stored parameter list
+  (`/config/buderus_wps_elements.json`) no longer expires after 24 hours. On
+  each connect the integration asks the pump for the list size (one CAN frame)
+  and keeps the stored list while the size matches. A full download now only
+  happens on a fresh install, an incomplete stored list, a size change, or
+  through the new service `buderus_wps.refresh_element_list` (for example after
+  a pump firmware update). Every "Tripped underfloor temperature limiter" alarm
+  seen so far fell inside such a download.
 
 ## [1.6.0-beta.5] - 2026-11-20
 

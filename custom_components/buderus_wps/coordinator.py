@@ -167,6 +167,8 @@ class BuderusCoordinator(DataUpdateCoordinator[BuderusData]):
         self._manually_disconnected: bool = (
             False  # Track intentional disconnect for CLI access
         )
+        # Set by async_refresh_element_list: next connect re-downloads the list.
+        self._force_element_refresh: bool = False
         # DHW boost fallback: used when XDHW_TIME writes don't take on the device.
         self._dhw_boost_end_time: float | None = None
         self._dhw_boost_original_program_mode: int | None = None
@@ -325,6 +327,17 @@ class BuderusCoordinator(DataUpdateCoordinator[BuderusData]):
 
         # Trigger data refresh to update entities immediately
         await self.async_request_refresh()
+
+    async def async_refresh_element_list(self) -> None:
+        """Reconnect with a full element-list download.
+
+        Normally the cached list is kept while the pump reports the same size.
+        Use this after a pump firmware update. The download can trip the
+        underfloor temperature limiter alarm on the mixing modules (issue #24).
+        """
+        self._force_element_refresh = True
+        await self.async_manual_disconnect()
+        await self.async_manual_connect()
 
     async def _handle_connection_failure(self) -> None:
         """Schedule reconnection with exponential backoff."""
@@ -541,19 +554,25 @@ class BuderusCoordinator(DataUpdateCoordinator[BuderusData]):
 
         try:
             discovery = ElementDiscovery(self._adapter)
-            # Use cache to speed up subsequent connections
-            # Cache expires after 24 hours or if previous discovery was incomplete
+            # Use the cache for as long as the pump reports the same element-list
+            # size (one RTR frame). A full download disturbs the mixing modules
+            # ("Tripped underfloor temperature limiter", issue #24), so it only
+            # runs on a size change, an incomplete or missing cache, or an
+            # explicit refresh (refresh_element_list service).
             # On discovery failure:
             #   - With valid cache: falls back to cached data
             #   - Without cache (fresh install): raises DiscoveryRequiredError
+            force_refresh = self._force_element_refresh
             discovered = discovery.discover_with_cache(
                 cache_path=cache_path,
-                refresh=False,  # Use cache if available
-                max_cache_age=86400.0,  # 24 hours - refresh stale cache
+                refresh=force_refresh,
+                max_cache_age=None,  # No age limit: the size check decides
+                verify_size=True,
                 timeout=30.0,
                 max_retries=3,  # Retry incomplete discovery up to 3 times
                 min_completion_ratio=0.95,  # Require 95% of reported elements
             )
+            self._force_element_refresh = False
             if discovered:
                 updated = self._registry.update_from_discovery(discovered)
                 _LOGGER.info(

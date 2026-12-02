@@ -19,6 +19,7 @@ DEFAULT_PARAMETER_ALLOWLIST: Final = ()
 # Service names/fields
 SERVICE_READ_PARAMETER: Final = "read_parameter"
 SERVICE_LIST_PARAMETERS: Final = "list_parameters"
+SERVICE_REFRESH_ELEMENT_LIST: Final = "refresh_element_list"
 ATTR_NAME_OR_IDX: Final = "name_or_idx"
 ATTR_ENTRY_ID: Final = "entry_id"
 ATTR_EXPECTED_DLC: Final = "expected_dlc"
